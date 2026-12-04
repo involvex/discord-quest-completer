@@ -168,27 +168,33 @@ Additionally, if you are trying to run the windows build trough Wine in Linux, s
 ### 📋 Requirements
 
 - Tauri - make sure the [pre-requisites](https://tauri.app/start/prerequisites/) are installed such as Rust.
-- NodeJS - use any that is latest or node 20+
-- pnpm - project uses pnpm as package manager for the frontend.
+- [Bun](https://bun.sh/) 1.4+ - package manager and script runner for the frontend.
+- Visual Studio Build Tools (Windows) - needed to compile the dummy game runner.
 
 ### 🛠️ Development
 
-Install dependencies for the Vue.js frontend using pnpm
+Install frontend dependencies:
 
 ```bash
-pnpm install
+bun install
 ```
 
-Make sure to build and copy the dummy game binary from `src-win` and is add it on tauri application's "resources" folder.
+One script builds the platform runner (honoring `$env:CARGO_TARGET_DIR` when set), copies it into `src-tauri/resources/`, then starts Tauri:
 
 ```bash
-pnpm build:runner:win && pnpm copy:runner:win
+bun run app:dev
 ```
 
-Then run the Tauri dev command to start the development server.
+Production build:
 
 ```bash
-pnpm tauri dev
+bun run app:build
+```
+
+Runner sync only (no Tauri):
+
+```bash
+bun run sync:runner
 ```
 
 - Also, get the list of detecatable games from the Discord API: `GET /api/applications/detectable` or `GET /api/:version/applications/detectable` and place the JSON file in `src/assets/gamelist.json`

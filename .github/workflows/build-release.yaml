@@ -26,16 +26,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: pnpm/action-setup@v4
-        name: Install pnpm
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
         with:
-          run_install: false
-      
-      - name: setup node
-        uses: actions/setup-node@v4
-        with:
-          node-version: lts/*
-          cache: 'pnpm'
+          bun-version: 1.4.6
 
       - name: install Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -48,7 +42,7 @@ jobs:
           path: ~/.cargo/registry
           key: ${{ runner.os }}-cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-registry-
-      
+
       - name: Cache Cargo index
         uses: actions/cache@v4
         with:
@@ -61,7 +55,7 @@ jobs:
         run: |
           # Téléchargement direct depuis l'API Discord
           curl -L -o src/assets/gamelist.json "https://discord.com/api/v10/applications/detectable"
-          
+
           if [ ! -f src/assets/gamelist.json ]; then
             echo "Failed to download game list from Discord"
             exit 1
@@ -70,31 +64,24 @@ jobs:
             echo "Game list is empty"
             exit 1
           fi
-      
-      # Build src-win
-      - name: Build src-win project x86_64 binary
-        if: matrix.platform == 'windows-latest'
-        shell: bash
-        run: | 
-          cd src-win
-          cargo build --release --verbose
-          cd ..
-          cp ./src-win/target/release/src-win.exe ./src-tauri/resources/src-win.exe
 
       - name: Rust cache (Tauri App)
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
-    
-      - name: install frontend dependencies
-        run: pnpm install
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Sync runner binary
+        run: bun run sync:runner
 
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: ${{ matrix.args }}
-      
+
       - name: Create artifact for release
         id: create_artifact_for_release
         uses: actions/upload-artifact@v4

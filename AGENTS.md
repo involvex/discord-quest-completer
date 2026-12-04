@@ -27,7 +27,7 @@ This file provides comprehensive instructions for AI agents working on the Disco
 | **Vue.js** | 3.5+ | Frontend UI (Composition API, `<script setup>`) |
 | **Vite** | 6.0+ | Frontend build tool & dev server |
 | **Tailwind CSS** | 4.1+ | Utility-first styling |
-| **pnpm** | 8.15+ | Package manager (required) |
+| **Bun** | 1.4+ | Package manager & script runner (required) |
 | **TypeScript** | 5.6+ | Type safety for frontend |
 
 ### Key Rust Dependencies
@@ -83,6 +83,8 @@ discord-quest-completer/
 ├── .github/workflows/            # CI/CD pipelines
 │   ├── build-release.yaml        # Release builds (manual trigger)
 │   └── rust-check.yml            # PR checks + scheduled builds (every 2 days)
+├── scripts/
+│   └── app.ts                    # One-shot runner sync + tauri orchestrator
 ├── package.json                  # Frontend scripts & deps
 ├── vite.config.ts                # Vite configuration
 └── tsconfig.json                 # TypeScript configuration
@@ -95,45 +97,39 @@ discord-quest-completer/
 ### Development
 ```bash
 # Install frontend dependencies
-pnpm install
+bun install
 
-# Build Windows runner binary (required before dev/build)
-pnpm build:runner:win
-pnpm copy:runner:win
+# Sync runner + start Tauri (preferred)
+bun run app:dev
 
-# Start Tauri dev server (frontend + backend hot reload)
-pnpm tauri dev
-
-# Alternative: Start frontend only (for UI development)
-pnpm dev
+# Frontend only (UI work; no Tauri / runner)
+bun run dev
 ```
 
 ### Building
 ```bash
-# Build frontend for production
-pnpm build
+# Sync runner + full Tauri production build
+bun run app:build
 
-# Build complete Tauri app (includes runner binary)
-pnpm tauri build
+# Frontend production bundle only (used by tauri beforeBuildCommand)
+bun run build
 
-# Build runner binaries for all platforms
-pnpm build:runner:win      # Windows
-pnpm build:runner:linux    # Linux (when implemented)
-pnpm build:runner:darwin   # macOS (when implemented)
-
-# Copy runner binaries to Tauri resources
-pnpm copy:runner:win
-pnpm copy:runner:linux
-pnpm copy:runner:darwin
-
-# Sync all runner binaries
-pnpm sync:runner
+# Runner sync only (CARGO_TARGET_DIR-aware)
+bun run sync:runner
 ```
+
+### CARGO_TARGET_DIR
+`scripts/app.ts` resolves the runner binary as:
+- `$env:CARGO_TARGET_DIR/release/<binary>` when set
+- otherwise `<crate>/target/release/<binary>`
+
+Do not set `CARGO_TARGET_DIR` in CI (artifact paths assume default `src-tauri/target`).
 
 ### Code Quality
 ```bash
-# Type-check frontend
-pnpm vue-tsc --noEmit
+# Type-check / lint frontend
+bun run typecheck
+bun run lint
 
 # Check Rust code (run in src-tauri/)
 cd src-tauri && cargo check
@@ -160,7 +156,7 @@ curl -L -o src/assets/gamelist.json "https://markterence.github.io/discord-quest
 ### Testing
 ```bash
 # No formal test suite exists yet
-# Manual testing: pnpm tauri dev → test UI flows
+# Manual testing: bun run app:dev → test UI flows
 # Runner binary: cd src-win && cargo run --release
 ```
 
@@ -170,27 +166,23 @@ curl -L -o src/assets/gamelist.json "https://markterence.github.io/discord-quest
 
 ### Prerequisites
 1. **Rust** (stable) - via `rustup`
-2. **Node.js** 20+ - for frontend
-3. **pnpm** 8.15+ - package manager
-4. **Tauri prerequisites** - see [Tauri docs](https://tauri.app/start/prerequisites/)
-5. **WebView2** - Windows 11 includes it; install manually on Windows 10
-6. **Visual Studio Build Tools** - for C++ compilation (Windows runner)
+2. **Bun** 1.4+ - package manager & scripts
+3. **Tauri prerequisites** - see [Tauri docs](https://tauri.app/start/prerequisites/)
+4. **WebView2** - Windows 11 includes it; install manually on Windows 10
+5. **Visual Studio Build Tools** - for C++ compilation (Windows runner)
 
 ### Initial Setup
 ```bash
 # Clone and install
 git clone https://github.com/markterence/discord-quest-completer
 cd discord-quest-completer
-pnpm install
-
-# Build runner binary
-pnpm build:runner:win && pnpm copy:runner:win
+bun install
 
 # Fetch game list
 curl -L -o src/assets/gamelist.json "https://discord.com/api/v10/applications/detectable"
 
-# Start development
-pnpm tauri dev
+# Start development (builds + copies runner automatically)
+bun run app:dev
 ```
 
 ### Adding a New Tauri Command
@@ -203,7 +195,7 @@ pnpm tauri dev
 1. Edit `src-win/src/main.cpp` for Windows behavior
 2. Adjust `build.rs` for compiler/linker flags
 3. Test: `cd src-win && cargo run --release`
-4. Rebuild: `pnpm build:runner:win && pnpm copy:runner:win`
+4. Rebuild into resources: `bun run sync:runner`
 
 ---
 
@@ -252,7 +244,7 @@ pnpm tauri dev
 
 ### Build & Release
 1. **Versioning**: Date-based (`YYYY.MM.DD`) via GitHub Actions
-2. **Runner Binary**: Must be rebuilt and copied before every Tauri build
+2. **Runner Binary**: Use `bun run app:dev` / `app:build` / `sync:runner` (never assume crate-local `target/` if `CARGO_TARGET_DIR` is set)
 3. **Game List**: Fetched fresh in CI; committed to `src/assets/gamelist.json`
 4. **Artifacts**: Release includes `.exe`, `data/`, `resources/`, and installer bundles
 
@@ -280,6 +272,7 @@ pnpm tauri dev
 | **Linux/macOS** | Not supported; Wine/Proton complexity | Windows only for now |
 | **Discord RPC** | Uses others' App IDs; ToS gray area | Use at own risk; disabled by default |
 | **WebView2** | Required on Windows 10; preinstalled on 11 | Document in README/installer |
+| **CARGO_TARGET_DIR** | Shared cargo target moves runner + Tauri outputs | `scripts/app.ts` resolves it; CI leaves it unset |
 
 ---
 
@@ -297,13 +290,14 @@ pnpm tauri dev
 
 When working on this project:
 
-1. **Always use `pnpm`** - never `npm` or `yarn`
-2. **Build runner first** - Tauri build fails without `src-tauri/resources/src-win.exe`
+1. **Always use `bun`** - never `npm`, `yarn`, or `pnpm`
+2. **Prefer `bun run app:dev` / `app:build`** - syncs runner then runs Tauri
 3. **Test on Windows** - Primary target; no CI for Linux/macOS
 4. **Keep runner minimal** - Size is critical; avoid adding dependencies
 5. **Respect Discord ToS** - Document any RPC usage risks
 6. **Update game list** - Run fetch command before testing game detection
-7. **Use PowerShell-compatible commands** - This is a Windows project
+7. **Honor `CARGO_TARGET_DIR`** - do not hardcode `<crate>/target` in scripts
+8. **Use PowerShell-compatible commands** - This is a Windows project
 
 ---
 
